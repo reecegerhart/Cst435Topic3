@@ -1,59 +1,80 @@
-# Model Card: See Sense
+# Model Card: See-Sense
 
 ## Model Details
 
-See Sense is a small convolutional neural network (CNN) built with PyTorch to classify images into four categories. The model uses two convolutional layers with ReLU activation and max pooling before passing the results to a linear classifier. It is trained using the Adam optimizer and cross entropy loss.
+See-Sense serves two small convolutional neural networks (CNNs) built with PyTorch that classify 28x28 grayscale images into the ten Fashion-MNIST clothing classes: T-shirt/top, Trouser, Pullover, Dress, Coat, Sandal, Shirt, Sneaker, Bag, Ankle boot.
 
-The model also uses Grad CAM to help explain its predictions. Grad CAM creates a heatmap showing which areas of an image had the most influence on the model's prediction. This gives users a way to see what the model focused on instead of only seeing its predicted class and confidence score. However, the heatmap does not guarantee that the model made the correct prediction.
+**Baseline CNN.** Two convolutional blocks (3x3 kernels, 16 then 32 filters, padding 1, ReLU, 2x2 max pooling) followed by a fully connected head (1568 -> 64 -> 10). No regularization.
 
-Training settings, including learning rate, batch size, and number of epochs, are provided through the API for each run.
+**Improved CNN.** The same layer widths plus batch normalization after each convolution and dropout (p = 0.3) in the classifier. It is trained with three further techniques: data augmentation (random horizontal flip and a random shift of up to 2 px), weight decay of 0.01, and a cosine learning-rate schedule.
 
-**Model Owner:** Add team member names here.
+**Training setup (identical for both models).** 10 epochs, batch size 64, base learning rate 0.001, AdamW optimizer, cross-entropy loss, seed 42, and the same train/validation/test splits. Every run is saved to the Supabase `runs` table, and the numbers in this card come from those saved runs.
+
+**Explanations.** Each prediction comes with a Grad-CAM heatmap. It is computed from the gradient of the predicted class's logit with respect to the last convolutional block's activations (a 14x14 map), averaged per channel, used to weight the activations, summed, and passed through a ReLU. Each heatmap cell reflects roughly an 8x8 patch of the input (see the receptive-field derivation in the README). The heatmap shows where the model looked. It does not prove the prediction is correct.
+
+**Model owner:** Reece Gerhart (individual project, AIT-204 Topic 3).
 
 ## Intended Use
 
-The main purpose of See Sense is to demonstrate how an image classification model can be trained, evaluated, deployed, and explained using multiple cloud services. Users can train the model with different settings, review its performance, and use Grad CAM to examine its predictions.
+See-Sense is an educational demonstration of how an image classifier can be trained, evaluated, deployed across three clouds, and explained. It is meant to help visitors understand that a CNN does not see the way a person does.
 
-This project is intended for learning and demonstration purposes only. It should not be used for real world applications such as medical imaging, surveillance, or content moderation. The model is trained on synthetic geometric shapes rather than real world images.
+**Out of scope.** The models must not be used for medical triage, content moderation, surveillance, or any decision about a person. They are trained on one small, clean, centered dataset and have no way of recognizing inputs they were not trained on.
 
 ## Data
 
-The model uses synthetic 28 by 28 pixel grayscale images containing one of four shapes: horizontal bars, vertical bars, diagonal lines, and filled blocks. Random pixel noise is added to make the images less uniform.
+**Dataset.** Fashion-MNIST (Zalando Research, MIT license): 70,000 grayscale 28x28 product images in 10 balanced classes, 60,000 for training and 10,000 for testing. The 60,000 training images are split into training and validation sets with a fixed seed. All headline metrics are reported on the official 10,000-image test set, which is never used for training or model selection.
 
-Images are generated using the `shared/data.generate_images` function. A seed allows the dataset to be generated consistently when the same settings are used. The dataset configuration, including the number of images, image size, noise level, and seed, is stored in the Supabase `datasets` table. The generated image pixels are not stored in that table.
+**Why this dataset.** Small grayscale images train in minutes on free-tier or CPU hardware, so both models could be trained under an identical budget and re-run often.
 
-No real images or personal information are used to train the model.
+**Uploads.** Images uploaded to the app are converted to 28x28 grayscale before classification. Photos that look nothing like Fashion-MNIST products (backgrounds, color, people, animals) are out of distribution.
+
+**Personal data.** The training data contains no personal information. Uploaded images are not stored (see Privacy).
 
 ## Model Performance
 
-The model is evaluated using a held out test set containing 20% of the dataset. Two metrics are reported: accuracy and macro F1 score. Accuracy measures the percentage of predictions that are correct, while macro F1 measures performance across all four classes by giving each class equal weight.
+All numbers are on the 10,000-image test set, from the saved runs.
 
-These metrics are calculated by the API without requiring scikit learn. Each training run's results are saved in the Supabase `runs` table. The interface reads these saved results rather than calculating the metrics again, keeping the stored results as the main source of truth.
+| Model | Test accuracy | Test loss | Macro-F1 | Final train acc | Final val acc |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 90.99% | 0.2649 | 90.75% | 93.09% | 91.42% |
+| Improved | 89.33% | 0.2828 | 89.35% | 87.27% | 90.55% |
 
-Actual performance will depend on the training settings and the generated dataset. The model card should be updated with representative results from completed training runs.
+The improved model did not beat the baseline. Training accuracy for the improved model is lower than its validation accuracy because augmentation and dropout are active during training, so the training numbers are not directly comparable to validation numbers. The combined recipe was kept as trained and reported honestly instead of being retuned to look better.
+
+**Per-class behavior.** Trouser, Bag, and Sandal are easiest for both models (recall near or above 97%). Shirt is hardest: baseline recall is 61.1% and the improved model reaches 70.2%, but improved Shirt precision falls from 85.45% to 67.76%. Shirt is commonly confused with T-shirt/top, and Pullover with Coat. The full per-class table is in the README.
+
+**Ablation (contribution of each technique).** Lowering the weight decay gave the largest improvement of any single change. An additional 20-epoch run of the improved model was still improving at epoch 20, which suggests it is undertrained at the 10-epoch budget used for the matched comparison.
 
 ## Privacy and Data Storage
 
-See Sense is designed to avoid storing raw prediction images. When an image is submitted for prediction, the system stores its SHA256 hash, width, height, predicted class, and confidence score in the Supabase `image_metadata` table. The original image pixels are not stored in this table.
+**Stored per prediction (Supabase `predictions` and `image_metadata`):** the SHA-256 hash of the uploaded file, its width, height, and channel count, the predicted label and class name, the top-5 probabilities, and the ID of the training run that served the prediction.
 
-The trained model is stored as a base64 encoded, pickled artifact in the `run_artifacts` table. This table is not readable through the anonymous client access used by the interface. The interface's anonymous key is limited to accessing run metrics.
+**Not stored:** raw images or pixels, filenames, IP addresses, and any user identifier. The Grad-CAM overlay is generated on request and returned to the browser. It is not saved.
 
-These storage restrictions help reduce the amount of image data retained by the application. However, a hash should not be treated as complete anonymity, and the security of the stored model also depends on the database permissions and API configuration.
+**Why.** Uploads can contain faces, locations, or other personal information, and a public Recent Classifications view would otherwise become a collection of strangers' photos. The hash is enough for duplicate detection and for tracing a prediction back to its model run. A hash is not complete anonymity, since someone who already holds the same file can compute the same hash.
+
+**Access.** The service-role key lives only on the API server (Render). The Streamlit UI reads recent results with a restricted anonymous key. Model weights are plain PyTorch `state_dict` files committed to the repository and loaded with `weights_only=True`, so no pickled code is executed.
 
 ## Limitations
 
-See Sense is a relatively small CNN trained on simple geometric shapes. It is not designed to recognize objects in photographs or handle real world image classification tasks.
-
-Grad CAM provides a general indication of which image regions influenced a prediction. It does not show exactly how the model reached its decision, and the heatmap can be misleading, especially when the model has not been trained sufficiently.
-
-Model performance is also affected by the learning rate, batch size, number of epochs, and noise in the dataset. For example, training for too few epochs may result in underfitting, which can reduce classification accuracy and produce less useful heatmaps.
-
-Because the images are generated from known rules, strong test results do not demonstrate that the model would perform well on real world images.
+- **Narrow, clean data.** Fashion-MNIST is centered, grayscale, low resolution, and uniform. Strong test results do not predict performance on real photographs.
+- **Uncalibrated, overconfident probabilities.** Softmax always sums to 100% over the ten known classes, so a confident answer says nothing about whether the input belongs to any of them. No temperature scaling or calibration was applied. The API flags predictions below 60% confidence as low confidence, but a high score can still be wrong.
+- **No out-of-distribution detection.** A photo of a dog or a person will still be assigned one of the ten clothing classes.
+- **Weak classes.** Shirt, T-shirt/top, Pullover, and Coat are frequently confused. The improved model trades Shirt precision for recall.
+- **Regularization did not help here.** On this small network and dataset, the added techniques lowered test accuracy, so "improved" describes the recipe, not the result.
+- **Grad-CAM limits.** Heatmaps are coarse (14x14 upsampled), show correlation rather than reasoning, and can look convincing when the prediction is wrong.
+- **Single seed.** Results come from one seed (42), so small differences between models may be within run-to-run variation.
 
 ## Ethical Considerations
 
-See Sense should be presented honestly as an educational demonstration rather than a production ready image classification system. Users should be able to review the model's actual evaluation results and understand the limitations of both its predictions and explanations.
+**Deployment contexts where this kind of model could cause harm.** In medical triage, a confident wrong label could delay care. In content moderation, systematic errors can silence particular groups. In surveillance, labels attached to people become accusations. The common failure is a model trained on narrow data being applied to inputs it has never seen while reporting high confidence.
 
-Grad CAM can make the model easier to understand, but a convincing heatmap does not prove that a prediction is correct or that the model is relying on the right features. Reporting performance metrics alongside the heatmaps helps users evaluate the model more critically.
+**Safeguards a responsible deployment would require.**
+- Technical: (1) an abstention threshold with out-of-distribution detection, so the system declines instead of guessing (this project's 60% low-confidence warning is a first step); (2) calibrated confidence and per-subgroup performance audits before any use on people.
+- Governance: (1) mandatory human review with an appeals path for any decision that affects a person; (2) documented disclosure of known failure modes (for example the Shirt class) to anyone relying on the system, with a named owner responsible for updates.
 
-The project also follows a data minimization approach by avoiding storage of raw prediction images. These safeguards support responsible use, but the application still depends on properly configured access controls and secure handling of stored model artifacts.
+**What we deliberately did not log:** raw images, pixels, filenames, IP addresses, and user identifiers.
+
+**Honest reporting.** The interface shows real evaluation results, labels its probabilities as uncalibrated, and states that the improved model scored below the baseline. A convincing heatmap is not evidence that a prediction is correct.
+
+**Worldview note.** I hold that people are made in the image of God (Genesis 1:27, ESV), so I would not build a version of this model that classifies people from faces or bodies. Telling users plainly what the system cannot do is part of the same commitment.
