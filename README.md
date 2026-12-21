@@ -7,7 +7,7 @@
 - Streamlit Cloud (UI): https://cst435topic3-rir3mms7vxalwudzcq8tds.streamlit.app/
 - Render.com (API): https://cst435topic3.onrender.com/healthz
 - Supabase project reference: cwojykvyxpwhywbhojvb (https://cwojykvyxpwhywbhojvb.supabase.co)
-- Product presentation video: https://youtu.be/FzZsLuBnVVA
+- Product presentation video: https://youtu.be/DPlI_Y59nig
 - Engineering report: see below
 - Model card: [MODEL_CARD.md](MODEL_CARD.md)
 
